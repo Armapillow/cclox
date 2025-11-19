@@ -247,6 +247,22 @@ class Scanner {
                 if (match('/')) {
                     while (peek() != '\n' && !isAtEnd())
                         advance();
+                } else if (match('*')) {
+
+                    // TODO: Add support for nested comments
+                    while (true) {
+                        if (peek() == '\n') line++;
+                        if (isAtEnd()) {
+                            Lox::error(line, "Unfinished comment");
+                            ::exit(56); // TODO: what is the right number here?
+                        }
+                        if (peek() == '*' && peekNext() == '/') break;
+
+                        advance();
+                    }
+
+                    advance(); // consume '*';
+                    advance(); // consume '/';
                 } else
                     addToken(TokType::SLASH);
                 break;
