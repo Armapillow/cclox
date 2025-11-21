@@ -248,16 +248,20 @@ class Scanner {
                     while (peek() != '\n' && !isAtEnd())
                         advance();
                 } else if (match('*')) {
+                    int slash_count = 1, star_count = 1;
 
-                    // TODO: Add support for nested comments
-                    while (true) {
+                    while (slash_count != 0 && star_count != 0) {
                         if (peek() == '\n') line++;
                         if (isAtEnd()) {
                             Lox::error(line, "Unfinished comment");
                             ::exit(56); // TODO: what is the right number here?
                         }
-                        if (peek() == '*' && peekNext() == '/') break;
-
+                        if (peek() == '/' && peekNext() == '*') {
+                            slash_count++; star_count++;
+                        }
+                        else if (peek() == '*' && peekNext() == '/') {
+                            slash_count--; star_count--;
+                        }
                         advance();
                     }
 
