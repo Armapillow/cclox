@@ -11,6 +11,21 @@
 
 using TokValue = std::variant<std::nullptr_t, double, std::string, bool>;
 
+std::string to_string(const TokValue &value)
+{
+    return std::visit([](auto &&v) -> std::string {
+            using T = std::decay_t<decltype(v)>;
+
+            if constexpr (std::is_same_v<T, std::nullptr_t>) return "nil";
+            else if constexpr (std::is_same_v<T, bool>)
+                return v ? "true" : "false";
+            else if constexpr (std::is_same_v<T, double>) return std::to_string(v);
+            else if constexpr (std::is_same_v<T, std::string>) return v;
+            else
+                static_assert(false, "Unhandled variant type!");
+            }, value);
+}
+
 static bool hadError = false;
 class Lox {
     static void run(std::string &source);
@@ -106,6 +121,7 @@ std::unordered_map<std::string, TokType> keywords = {
 };
 
 class Token {
+public:
     TokType type;
     std::string lexeme;
     TokValue value;
@@ -113,7 +129,6 @@ class Token {
 
     friend std::ostream &operator << (std::ostream &os, const Token &t);
 
-public:
     Token(TokType ty, std::string lex,  TokValue val, int l)
         : type(ty), lexeme(lex), value(val), line(l) {}
 
@@ -312,6 +327,127 @@ public:
 
 };
 
+class Binary;
+class Grouping;
+class Unary;
+class Literal;
+
+class Expr {
+public:
+    // Visitor interface
+    struct Visitor {
+        virtual ~Visitor() = default;
+
+        virtual void visitBinaryExpr(Binary &expr) = 0;
+        virtual void visitGroupingExpr(Grouping &expr) = 0;
+        virtual void visitUnaryExpr(Unary &expr) = 0;
+        virtual void visitLiteralExpr(Literal &expr) = 0;
+    };
+
+    virtual void accept(Visitor &visitor) = 0;
+
+    virtual ~Expr() = default;
+};
+
+class Binary : public Expr {
+public:
+    std::unique_ptr<Expr> left;
+    Token operator_;
+    std::unique_ptr<Expr> right;
+
+    Binary(std::unique_ptr<Expr> l, Token op, std::unique_ptr<Expr> r)
+        : left(std::move(l)), operator_(op), right(std::move(r)) {}
+
+    void accept(Visitor &visitor) override
+    {
+        visitor.visitBinaryExpr(*this);
+    }
+};
+
+class Grouping : public Expr {
+public:
+    std::unique_ptr<Expr> expr;
+
+    Grouping(std::unique_ptr<Expr> e)
+        : expr(std::move(e)) {}
+
+    void accept(Visitor &visitor) override
+    {
+        visitor.visitGroupingExpr(*this);
+    }
+};
+
+class Literal : public Expr {
+public:
+    TokValue value;
+
+    Literal(TokValue val)
+        : value(val) {}
+
+    void accept(Visitor &visitor) override
+    {
+        visitor.visitLiteralExpr(*this);
+    }
+};
+
+class Unary : public Expr {
+public:
+    Token operator_;
+    std::unique_ptr<Expr> right;
+
+    Unary(Token op, std::unique_ptr<Expr> r)
+        : operator_(op), right(std::move(r)) {}
+
+    void accept(Visitor &visitor) override
+    {
+        visitor.visitUnaryExpr(*this);
+    }
+};
+
+class AstPrinter : public Expr::Visitor {
+public:
+    std::string result;
+
+    std::string print(const Expr &expr)
+    {
+        const_cast<Expr &>(expr).accept(*this);
+        return result;
+    }
+
+    std::string parenthesize(const std::string &name, Expr &a)
+    {
+        return "(" + name + " " + print(a) + ")";
+    }
+
+    std::string parenthesize(const std::string &name, Expr &a, Expr &b)
+    {
+        return "(" + name + " " + print(a) + " " + print(b) + ")";
+    }
+
+    // Visitor functions
+    void visitBinaryExpr(Binary &expr) override
+    {
+        result = parenthesize(expr.operator_.lexeme, *expr.left, *expr.right);
+    }
+
+    void visitGroupingExpr(Grouping &expr) override
+    {
+        result = parenthesize("group", *expr.expr);
+    }
+
+    void visitLiteralExpr(Literal &expr) override
+    {
+        if (std::holds_alternative<std::nullptr_t>(expr.value))
+            result = "nil";
+        result = to_string(expr.value);
+    }
+
+    void visitUnaryExpr(Unary &expr) override
+    {
+        result = parenthesize(expr.operator_.lexeme, *expr.right);
+    }
+
+};
 
 void Lox::error(int line, std::string message)
 {
@@ -328,7 +464,7 @@ void Lox::runFile(std::filesystem::path filePath)
 {
     std::vector<char> bytes;
 
-    std::ifstream in(filePath);
+    std::ifstream in(std::move(filePath));
     in.seekg(0, std::ios::end);
     unsigned size = in.tellg();
     in.seekg(0, std::ios::beg);
