@@ -7,6 +7,8 @@ set(SOURCES
     main.cpp
 
     src/tokens.cpp
+    src/scanner.cpp
+    src/lox.cpp
 )
 
 add_executable(${PROJECT_NAME} ${SOURCES})
